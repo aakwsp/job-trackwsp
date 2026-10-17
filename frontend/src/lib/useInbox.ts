@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import * as api from '../api'
 import type { IgnoredRow, InboxDetail, InboxRow } from '../types'
@@ -63,22 +63,40 @@ export function useInbox(active: boolean, notify: Notify) {
     }
   }, [active, version, applied])
 
+  // The email `open` asked to mark read once its detail is shown.
+  const readOnShow = useRef<number | null>(null)
+
+  // The open email's detail. The previous one stays in `detail` until this
+  // answer arrives, so the pane swaps in one step (JT-45): returning null
+  // in between emptied the pane, the page got shorter than the window and
+  // the footer flashed in. A newer selection marks older requests stale,
+  // so holding j / k only ever shows the latest.
   useEffect(() => {
     if (!active || openId === null) return
     let stale = false
     api
       .inboxDetail(openId)
-      .then((d) => !stale && setDetail(d))
+      .then((d) => {
+        if (stale) return
+        setDetail(d)
+        // Read once it's actually shown, so emails skipped past while
+        // holding j / k stay unread.
+        if (readOnShow.current === openId) {
+          readOnShow.current = null
+          api.inboxSetRead(openId, true).catch((e) => setError(String(e)))
+        }
+      })
       .catch((e) => !stale && setError(String(e)))
     return () => {
       stale = true
     }
   }, [active, openId, version])
 
-  // Opening an email marks it read (as the board does on pick).
+  // Opening an email marks it read (as the board does on pick), once its
+  // detail has loaded (above).
   const open = useCallback((id: number, markRead = true) => {
+    readOnShow.current = markRead ? id : null
     setOpenId(id)
-    if (markRead) api.inboxSetRead(id, true).catch((e) => setError(String(e)))
   }, [])
 
   // [ open in inbox → ] from the record (JT-41): open the email and ask
@@ -139,7 +157,9 @@ export function useInbox(active: boolean, notify: Notify) {
     setQuery,
     searched: applied,
     openId,
-    detail: detail && detail.email.id === openId ? detail : null,
+    // The last loaded detail: during a switch it's still the previous
+    // email (check `detail.email.id` against `openId` where it matters).
+    detail,
     error,
     open,
     sort: sort ?? 'newest',
