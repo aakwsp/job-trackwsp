@@ -63,6 +63,13 @@ export function useInbox(active: boolean, notify: Notify) {
     }
   }, [active, version, applied])
 
+  // The open email right now, for `act`: an undo can run from an older
+  // render, whose own `openId` is an email the pane has since left.
+  const openNow = useRef(openId)
+  useEffect(() => {
+    openNow.current = openId
+  }, [openId])
+
   // The email `open` asked to mark read once its detail is shown.
   const readOnShow = useRef<number | null>(null)
 
@@ -133,9 +140,12 @@ export function useInbox(active: boolean, notify: Notify) {
       setError(String(e))
       notify({ text: String(e) })
     }
-    if (openId !== null) {
+    const id = openNow.current
+    if (id !== null) {
       try {
-        setDetail(await api.inboxDetail(openId))
+        const d = await api.inboxDetail(id)
+        // Dropped if another email was opened meanwhile (JT-45).
+        if (openNow.current === id) setDetail(d)
       } catch {
         // the version bump below retries
       }
