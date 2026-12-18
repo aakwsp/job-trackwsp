@@ -265,10 +265,21 @@ lowercase, hairline dividers, zero border radius anywhere, no shadows.
 - **A Secret Service keyring is required** (gnome-keyring, or KeePassXC with
   Secret Service enabled). Without one, connecting fails with a clear error;
   there is deliberately no file fallback. Scope is `gmail.readonly` only.
-- Branches are named `moshi/jt-<n>`. Work is tracked in Linear (team key
+- Branches are named `moshi/jt-<n>`. One branch per issue. Work is tracked in Linear (team key
   `JT`).
 - Commit messages and PR titles use `moshi/jt-<n>: <lowercase summary>`,
   e.g. `moshi/jt-35: arrow keys in pipeline`.
+- **Database safety (JT-53)**: never edit the real database by hand; test data
+  and migration changes on a copy. Set `DATA_DIR` in `.env` to point the app
+  at a separate folder for `data.sqlite` (worktree lanes like `jt-a` and
+  `jt-b` point `DATA_DIR` at a copy so they never touch the real database).
+  Before running migrations, `db::connect` copies an existing `data.sqlite` to
+  `backups/data-<utc-timestamp>.sqlite` in the active data dir and keeps the
+  last 10.
+- **Checks before pushing**: run the same checks as CI
+  (`.github/workflows/ci.yml`, job `check`) before pushing:
+  - `cd frontend && npm run build && npx oxlint`
+  - `cd src-tauri && cargo test && cargo clippy -- -D warnings`
 - The user is learning frontend — explain non-obvious React and CSS choices
   briefly in comments or in the reply, rather than silently doing the clever
   thing.
