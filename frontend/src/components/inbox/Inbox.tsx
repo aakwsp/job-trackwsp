@@ -146,6 +146,31 @@ export default function Inbox({ inbox, top, connected }: Props) {
     return () => cancelAnimationFrame(raf)
   })
 
+  // A new email in the pane (JT-45), once its detail has arrived: the pane
+  // scrolls back to its top (only the pane; the list and page stay put),
+  // and plays the page-switch entrance (`.enter`, index.css: the same
+  // `rise` keyframes, timing and easing) on its content. Not for the first
+  // email shown, and reduced motion turns `.enter` off globally.
+  // A layout effect, so both happen before the new email is painted.
+  const paneRef = useRef<HTMLElement>(null)
+  const swapRef = useRef<HTMLDivElement>(null)
+  const shownId = inbox.detail?.email.id ?? null
+  const lastShown = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (shownId === null || shownId === lastShown.current) return
+    const first = lastShown.current === null
+    lastShown.current = shownId
+    if (first) return
+    if (paneRef.current) paneRef.current.scrollTop = 0
+    const el = swapRef.current
+    if (!el) return
+    // Replaying a CSS animation: drop the class, force a style flush
+    // (reading offsetWidth), add it back.
+    el.classList.remove('enter')
+    void el.offsetWidth
+    el.classList.add('enter')
+  }, [shownId])
+
   // After confirm / reject: the email leaves // checking now (patched
   // ahead of the reload), and the next checking email opens.
   function resolved(id: number, status: InboxRow['status']) {
@@ -155,13 +180,18 @@ export default function Inbox({ inbox, top, connected }: Props) {
     inbox.patchRow(id, { status })
     if (next !== undefined) open(next, false)
   }
-  const keyState = useRef({ current, timeline: (inbox.detail?.timeline ?? []).filter((n) => n.kind === 'email'), openId, order, sort })
+  // ←/→ walk the open email's timeline, so only once its detail is in
+  // (during a switch `inbox.detail` is still the previous email).
+  const shownTimeline = inbox.detail?.email.id === openId ? inbox.detail.timeline : []
+  const keyState = useRef({ current, timeline: shownTimeline.filter((n) => n.kind === 'email'), openId, order, sort })
   useEffect(() => {
-    keyState.current = { current, timeline: (inbox.detail?.timeline ?? []).filter((n) => n.kind === 'email'), openId, order, sort }
+    keyState.current = { current, timeline: shownTimeline.filter((n) => n.kind === 'email'), openId, order, sort }
   })
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      // Held keys repeat only for j / k (moving through the list).
+      if (e.repeat && e.key !== 'j' && e.key !== 'k') return
       if (e.target instanceof Element && e.target.closest('input, textarea, select')) return
       const { current: r, timeline, openId: id, order: ids, sort: by } = keyState.current
       if (e.key === '/') {
@@ -281,19 +311,24 @@ export default function Inbox({ inbox, top, connected }: Props) {
           scroll keep long emails in reach. 4.5rem = the strip + header
           above <main>. */}
       <section
+        ref={paneRef}
         aria-label="detail"
         className="sticky top-(--toolbar-h) flex max-h-[calc(100vh-4.5rem-var(--toolbar-h))] min-w-0 flex-col self-start overflow-y-auto"
       >
         {inbox.error && <p className="border-b border-rule px-8 py-2 text-meta text-pink">{inbox.error}</p>}
         {inbox.detail ? (
-          <InboxDetailPane
-            detail={inbox.detail}
-            act={inbox.act}
-            notify={inbox.notify}
-            onResolved={resolved}
-            large={false}
-            onOpenEmail={(id) => open(id)}
-          />
+          // Not keyed by email: the pane stays mounted across switches;
+          // `swapRef` only replays the entrance on it.
+          <div ref={swapRef} className="flex flex-col">
+            <InboxDetailPane
+              detail={inbox.detail}
+              act={inbox.act}
+              notify={inbox.notify}
+              onResolved={resolved}
+              large={false}
+              onOpenEmail={(id) => open(id)}
+            />
+          </div>
         ) : (
           <p className="px-8 py-10 text-meta text-text-dim">{inbox.rows ? 'no mail yet.' : 'loading…'}</p>
         )}
