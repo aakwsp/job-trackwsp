@@ -805,8 +805,12 @@ pub fn run() {
             // use `block_on` rather than making `run()` itself async. Tauri
             // already runs on a tokio runtime under the hood, so this doesn't add
             // a second one.
-            let app_data_dir = app.path().app_data_dir()?;
-            let pool = tauri::async_runtime::block_on(db::connect(&app_data_dir))
+            let default_dir = app.path().app_data_dir()?;
+            let data_dir = db::resolve_data_dir(default_dir.clone());
+            if data_dir != default_dir {
+                log::info!("DATA_DIR override active: {}", data_dir.display());
+            }
+            let pool = tauri::async_runtime::block_on(db::connect(&data_dir))
                 .expect("failed to set up the database");
 
             spawn_background_sync(pool.clone());
